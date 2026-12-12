@@ -10,6 +10,7 @@ ROMFS_PATHS = {
     "personal_masterdatas": "romfs/Data/StreamingAssets/AssetAssistant/Pml/personal_masterdatas",
     "ev_script": "romfs/Data/StreamingAssets/AssetAssistant/Dpr/ev_script",
     "ugdata": "romfs/Data/StreamingAssets/AssetAssistant/UnderGround/data/ugdata",
+    "english": "romfs/Data/StreamingAssets/AssetAssistant/Message/english",
 }
 
 MAX_SPECIES = 493

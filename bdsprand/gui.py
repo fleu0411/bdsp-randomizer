@@ -116,6 +116,7 @@ class App(tk.Tk):
         chk(q, "fps60", "60 FPS unlock")
         combo(q, "shiny", "Shiny odds:", SHINY)
         chk(q, "no_affection", "Disable affection battle effects (endure, dodge, crits, status cure, EXP bonus)")
+        combo(q, "game_speed", "Game Speed (music stays normal):", ["1x", "1.5x", "2x", "3x"])
         chk(q, "spoiler_log", "Write spoiler_log.txt")
         o = ttk.Frame(f); o.grid(row=4, column=0, columnspan=3, sticky="we")
         ttk.Radiobutton(o, text="Install into Ryujinx mods (Brilliant Diamond)", value="ryujinx", variable=self.dest).grid(row=0, column=0, sticky="w", **pad)

@@ -1,7 +1,7 @@
 """Find the BDSP files inside whatever folder the user picks (RomFS dump, ExeFS dump, or a parent of both)."""
 import os
 
-KNOWN = ("masterdatas", "personal_masterdatas", "ev_script", "main", "ugdata")
+KNOWN = ("masterdatas", "personal_masterdatas", "ev_script", "main", "ugdata", "english")
 
 def _is_unityfs(p):
     try:
@@ -37,6 +37,12 @@ def detect(folders, scan_encount=True, max_scan=300):
                     found.setdefault("main", p)
                 elif fn == "ugdata" and _is_unityfs(p):
                     found.setdefault("ugdata", p)
+                elif fn == "english" and _is_unityfs(p):
+                    # romfs/Data/StreamingAssets/AssetAssistant/Message/english, or a flat dump folder
+                    if "/message/" in low + "/":
+                        found["english"] = p
+                    else:
+                        found.setdefault("english", p)
                 elif scan_encount and "/dpr" in low and fn not in KNOWN and len(dpr_candidates) < max_scan:
                     try:
                         if os.path.getsize(p) < 40_000_000 and _is_unityfs(p):

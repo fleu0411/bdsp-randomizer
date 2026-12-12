@@ -66,3 +66,41 @@ point at fixed message-file labels whose text spells out Turtwig/Chimchar/Piplup
 bundle (not part of the current inputs), not an ExeFS immediate.
 `d27r0101_common_03` also compares the starter species to 387/390/393 to hide the two leftover balls in the bag
 (`d27r0101_bagball_vanish_*`); with randomized starters none match, so the leftover balls may stay visible (cosmetic).
+
+## Game Speed (v0.1.2)
+UnityEngine.Time in BDSP 1.0.0 has only getters (set_timeScale is stripped from the managed API and the icall
+UnityEngine.Time::set_timeScale -> TimeManager::SetTimeScale 0x5E3A74 is only reached from its icall wrapper), so the game
+never changes m_TimeScale. The native icalls are: get_deltaTime 0xE027E0 (ldr s0,[TimeManager,#0xa8], the scaled delta),
+get_timeScale 0xE029B0 (ldr s0,[TimeManager,#0xfc]). TimeManager::Reset (0x5E33E0) stores 1.0 at +0xfc.
+
+TimeManager::Update (0x5E366C) and DoFixedUpdate (0x5E3890) read m_TimeScale at five places; each ldr sN,[xM,#0xfc] is
+replaced by b stub, and the stub (in the unused EvCmdBoardMake, at 0x1AFC400 + 24*k, after the wild-encounter cave which
+ends at 0x1AFC210) re-executes the load, builds the float speed in s16 (unused in these functions), multiplies, and branches
+back. So scaled deltaTime and the fixed-step advance run speed times faster, from the first frame, and a 0.0 timeScale
+(pause) would stay 0.0. m_TimeScale itself is left untouched.
+
+| Site | Original | Patched |
+|---|---|---|
+| 0x5E36D4 TimeManager::Update | ldr s3,[x19,#0xfc] | b 0x1AFC400 |
+| 0x5E37B4 TimeManager::Update | ldr s2,[x19,#0xfc] | b 0x1AFC418 |
+| 0x5E37E8 TimeManager::Update | ldr s2,[x19,#0xfc] | b 0x1AFC430 |
+| 0x5E3800 TimeManager::Update | ldr s4,[x19,#0xfc] | b 0x1AFC448 |
+| 0x5E38D4 TimeManager::DoFixedUpdate | ldr s2,[x0,#0xfc] | b 0x1AFC460 |
+
+Stub: ldr sN,[xM,#0xfc]; mov w16,#lo; movk w16,#hi,lsl #16; fmov s16,w16; fmul sN,sN,s16; b site+4.
+Music: BDSP plays music through Wwise, which is mixed on the audio device clock and does not read Unity's deltaTime, so
+BGM keeps normal speed and pitch. Not yet confirmed on hardware/emulator by the user.
+
+## Briefcase starter names (v0.1.2)
+The Lake Verity confirm prompts are message labels in english_dp_scenario1 inside
+romfs/Data/StreamingAssets/AssetAssistant/Message/english:
+8-EV_POKESELECT_02 "Will you choose the Tiny Leaf Pokemon, Turtwig?", _03 "... Chimp Pokemon, Chimchar?",
+_04 "... Penguin Pokemon, Piplup?". When starters are randomized and the bundle is present, the species word becomes the
+new starter's name and the category word becomes "Pokemon" (e.g. "Will you choose the Pokemon, Meganium?"). If the bundle
+is not in the input folder, this step is skipped.
+
+## Briefcase preview size
+Demo_Gosanke.<Enter>d__12.MoveNext spawns the three models through DemoBase.LoadPokeAsset; neither it nor
+Demo_Gosanke.ShowPokeView / PokeRenderViewer.ShowPokeView applies a per-species scale. The models keep their prefab
+scale and the preview is a fixed camera rendered to a RenderTexture shown in the bubble, so large species overflow it.
+Normalizing would need per-species scale data or the preview prefab/camera assets, which are not part of the inputs.

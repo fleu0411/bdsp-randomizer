@@ -55,6 +55,7 @@ class Options:
     fps60: bool = False
     shiny: str = "vanilla"                 # vanilla | 1/1024 | 1/512 | 1/256 | 1/100
     no_affection: bool = False
+    game_speed: str = "1x"                 # 1x | 1.5x | 2x | 3x (music stays normal)
     spoiler_log: bool = True
 
     def to_dict(self):

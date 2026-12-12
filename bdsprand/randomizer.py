@@ -3,7 +3,7 @@ import os, random, shutil, struct
 from . import constants as C
 from .bundles import Bundle
 from .detect import detect, romfs_relpath
-from .exefs import Nso, PatchSet
+from .exefs import Nso, PatchSet, GAME_SPEEDS
 from .options import Options
 from .species import LEGENDARY, name, gen_of
 
@@ -406,6 +406,28 @@ class Randomizer:
                 self.patches = ps
                 exefs_notes = ps.notes
         for n in exefs_notes: self.log.add("ExeFS patches", n)
+        if o.game_speed != "1x":
+            if o.game_speed not in GAME_SPEEDS:
+                raise ValueError(f"game_speed must be one of {', '.join(GAME_SPEEDS)}")
+            if nso is None:
+                self.log.add("ExeFS", "exefs/main not found: Game Speed skipped")
+            else:
+                if self.patches is None:
+                    self.patches = PatchSet(nso)
+                self.patches.game_speed(o.game_speed)
+                self.log.add("ExeFS patches", self.patches.notes[-1])
+        msg_bundle = None
+        if o.starters and self.starters != list(C.STARTERS):
+            if "english" not in self.files:
+                self.log.add("Briefcase text", "english message bundle not found: the briefcase prompt keeps the vanilla names (optional)")
+            else:
+                try:
+                    from .messages import patch_briefcase_text
+                    msg_bundle, mnotes = patch_briefcase_text(self.files["english"], self.starters)
+                    for m in mnotes: self.log.add("Briefcase text", m)
+                except Exception as e:
+                    msg_bundle = None
+                    self.log.add("Briefcase text", f"skipped: {e}")
         # write
         mod = os.path.join(out_root, mod_name)
         if clean and os.path.isdir(mod):
@@ -419,6 +441,8 @@ class Randomizer:
             if b.dirty: put(b, key, C.ROMFS_PATHS[key])
         for key, b in extra.items():
             put(b, key, romfs_relpath(self.files[key], key))
+        if msg_bundle is not None:
+            put(msg_bundle, "english", romfs_relpath(self.files["english"], "english"))
         if self.patches and self.patches.patches:
             rel = os.path.join("exefs", C.IPS_NAME)
             p = os.path.join(mod, rel); os.makedirs(os.path.dirname(p), exist_ok=True)

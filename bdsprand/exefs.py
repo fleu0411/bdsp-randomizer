@@ -35,6 +35,22 @@ CAVE_ORIG_HEAD = None           # checked via function prologue below
 CAVE_PROLOGUE = bytes.fromhex("ff8301d1fa6701a9f85f02a9f65703a9")  # sub sp,#0x60; stp... (BD 1.0.0)
 # starter MonsNo immediates (movz wN,#387/390/393) in PlayerWork.get_defaultPokeNo / get_rivalPokeNo /
 # get_supportPokeNo and Demo_Gosanke.<Enter>d__12.MoveNext (the briefcase models)
+# Game Speed: Unity TimeManager multiplies the frame delta by m_TimeScale (+0xfc) when it computes
+# the scaled deltaTime / fixed-step advance. Every read of m_TimeScale inside TimeManager::Update /
+# FixedUpdate is redirected to a stub that loads it and multiplies it by the chosen speed.
+# BDSP never calls Time.set_timeScale (the managed setter is stripped), so m_TimeScale stays at the
+# value TimeManager.Reset writes (1.0) and a 0.0 pause would still stay 0.0 (0 * speed == 0).
+# Wwise audio is clocked by the audio device, not by Unity's deltaTime, so music keeps its normal speed/pitch.
+TIMESCALE_SITES = [            # (rva, original bytes, destination s-reg, base x-reg)
+    (0x5E36D4, bytes.fromhex("63fe40bd"), 3, 19),   # TimeManager::Update (dynamic frame): ldr s3,[x19,#0xfc]
+    (0x5E37B4, bytes.fromhex("62fe40bd"), 2, 19),   # TimeManager::Update, captureDeltaTime path: ldr s2,[x19,#0xfc]
+    (0x5E37E8, bytes.fromhex("62fe40bd"), 2, 19),   # TimeManager::Update, clamped path: ldr s2,[x19,#0xfc]
+    (0x5E3800, bytes.fromhex("64fe40bd"), 4, 19),   # TimeManager::Update, clamped path: ldr s4,[x19,#0xfc]
+    (0x5E38D4, bytes.fromhex("02fc40bd"), 2, 0),    # TimeManager::DoFixedUpdate: ldr s2,[x0,#0xfc]
+]
+SPEED_CAVE = CAVE + 0x2C0       # 0x1AFC400, inside the unused EvCmdBoardMake, after the wild cave (ends CAVE+208)
+SPEED_STUB_SIZE = 24
+GAME_SPEEDS = {"1x": 1.0, "1.5x": 1.5, "2x": 2.0, "3x": 3.0}
 STARTER_SITES = {
     387: [0x1BBBC78, 0x1BBC088, 0x1BBC23C, 0x1FF51D4],
     390: [0x1BBBD04, 0x1BBBFF8, 0x1BBC1F8, 0x1FF51F4],
@@ -93,6 +109,10 @@ def tbnz(rt, bit, src, dst): return 0x37000000 | (bit << 19) | (_s((dst - src) >
 def b_ne(src, dst): return 0x54000000 | (_s((dst - src) >> 2, 19) << 5) | 1
 def br(rn): return 0xD61F0000 | (rn << 5)
 RET = 0xD65F03C0
+def movk_w_hi(rd, imm16): assert 0 <= imm16 < 65536; return 0x72A00000 | (imm16 << 5) | rd
+def fmov_s_w(sd, wn): return 0x1E270000 | (wn << 5) | sd
+def fmul_s(rd, rn, rm): return 0x1E200800 | (rm << 16) | (rn << 5) | rd
+def ldr_s_fc(rt, rn): return 0xBD400000 | ((0xFC // 4) << 10) | (rn << 5) | rt
 def cmp_w_imm(rn, imm): assert 0 <= imm < 4096; return 0x7100001F | (imm << 10) | (rn << 5)
 def w(*ins): return b"".join(struct.pack("<I", i) for i in ins)
 
@@ -223,6 +243,29 @@ class PatchSet:
             self.add(rva, data, "")
         self.notes = [n for n in self.notes if n] + [
             f"Universal true-random wilds ({len(allowed)} species, rolled at every field encounter)"]
+
+    def game_speed(self, choice):
+        mult = GAME_SPEEDS[choice]
+        if mult == 1.0:
+            return
+        bits = struct.unpack("<I", struct.pack("<f", mult))[0]
+        self._expect(CAVE, CAVE_PROLOGUE, "code cave (EvCmdBoardMake)")
+        for k, (site, orig, sd, xn) in enumerate(TIMESCALE_SITES):
+            self._expect(site, orig, "Game Speed (TimeManager timeScale read)")
+            assert orig == w(ldr_s_fc(sd, xn))
+            stub = SPEED_CAVE + k * SPEED_STUB_SIZE
+            code = w(
+                ldr_s_fc(sd, xn),                 # displaced original load of m_TimeScale
+                movz_w(16, bits & 0xFFFF),
+                movk_w_hi(16, bits >> 16),
+                fmov_s_w(16, 16),
+                fmul_s(sd, sd, 16),               # m_TimeScale * speed (0 stays 0)
+            ) + w(b(stub + 20, site + 4))
+            assert len(code) == SPEED_STUB_SIZE
+            self.add(stub, code, "")
+            self.add(site, w(b(site, stub)), "")
+        self.notes = [n for n in self.notes if n] + [
+            f"Game Speed {choice} (Unity Time.timeScale {mult:g}; music is not affected)"]
 
     def apply_to(self, text: bytearray):
         for rva, data in self.patches.items():
