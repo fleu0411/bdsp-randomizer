@@ -1,4 +1,4 @@
-# ExeFS patch verification (Brilliant Diamond 1.3.0, build F87FC6075104EC4D9642A4AA6BB22216)
+# ExeFS patch verification (Brilliant Diamond 1.0.0, build F87FC6075104EC4D9642A4AA6BB22216)
 
 RVA = offset inside the decompressed .text. **IPS32 offset = RVA + 0x100** (Ryujinx `ApplyNsoPatches` uses protectedOffset 0x100 = NSO header).
 Every patch checks the original bytes first and refuses to run on any other build.
@@ -6,6 +6,9 @@ Every patch checks the original bytes first and refuses to run on any other buil
 | Patch | RVA | Original | Patched |
 |---|---|---|---|
 | 60 FPS (Sequencer.Awake -> Application.set_targetFrameRate) | 0x1A662B8 | `mov w0,#30` | `mov w0,#60` |
+| 60 FPS vSync (NVN present-interval setup, reads quality vSyncCount) | 0x6033EC | `ldr w8,[x8,#0x68]` | `mov w8,#1` |
+| 60 FPS vSync (NVN present-interval re-apply on quality change) | 0x5F40C8 | `ldr w9,[x8,#0x68]` | `mov w9,#1` |
+| 60 FPS vSync (QualitySettings.get_vSyncCount, read by UIManager.Fps = 60/vSyncCount) | 0xDC627C | `ldr w0,[x8,#0x68]` | `mov w0,#1` |
 | Shiny odds (CalcTool.IsRareColor) | 0x26A8DB8 | `cmp w8,#16` | `cmp w8,#64/128/256/655` (1/1024, 1/512, 1/256, 1/100) |
 | Affection off (MainModule.IsFriendshipActive) | 0x239AC70 | `str x21,[sp,#-0x30]!; stp x20,x19,...` | `mov w0,#0; ret` |
 | Starters (PlayerWork.get_defaultPokeNo / get_rivalPokeNo / get_supportPokeNo, Demo_Gosanke.MoveNext) | 0x1BBBC78 0x1BBC088 0x1BBC23C 0x1FF51D4 (387) / 0x1BBBD04 0x1BBBFF8 0x1BBC1F8 0x1FF51F4 (390) / 0x1BBBD08 0x1BBC084 0x1BBC238 0x1FF5228 (393) | `movz wN,#387/390/393` | same register, new species |
@@ -40,3 +43,26 @@ ok:     mov w0, w11 ; br x17
 ```
 
 Tests: `tests/test_reference.py::test_patches_disassemble` applies the generated IPS to the decompressed main and disassembles every patched byte with Capstone; `tests/test_emulate.py` executes the hooked entry points in the Unicorn AArch64 emulator and checks the species stays in the allowed pool, the displaced store ran, and callee-saved registers are untouched.
+
+## 60 FPS root cause (v0.1.1)
+`Application.set_targetFrameRate` is called once (Sequencer.Awake, 30). On Switch, Unity ignores targetFrameRate while
+`QualitySettings.vSyncCount` > 0 and presents every vSyncCount-th vsync. BDSP's vSyncCount is 2 (managed
+`QualitySettings.set_vSyncCount` is stripped; no game code calls it), so the game stayed at 30 FPS.
+The NVN graphics device reads the quality level's vSyncCount (+0x68 of the 0xA8-byte level) in two places and passes
+max(count,1) to `nvnWindowSetPresentInterval`: setup at 0x6033EC (`ldr w8`) and the device update at 0x5F40C8 (`ldr w9`,
+only when its dirty flag is set). Both loads are replaced by a constant 1. The community BDSP 60 FPS ExeFS patch
+(StevensND, build 2D369D99...) does the same single-instruction change (`mov w8,#1`).
+`QualitySettings.get_vSyncCount` (0xDC627C) is also forced to 1 so `UIManager.Fps()` returns 60 instead of 30 for the
+Pokemon/character model viewers that scale by it.
+
+## Starters
+Lake Verity: `d27r0101_common_03` runs `_FIRST_POKE_SELECT_PROC` (Demo_Gosanke briefcase), then
+`_FIRST_POKE_NO_GET` -> `PlayerWork.get_defaultPokeNo` -> `_ADD_POKEMON` (work value), so the received Pokemon comes from
+the patched get_defaultPokeNo sites. The briefcase models are built in `Demo_Gosanke.<Enter>d__12.MoveNext` from the three
+patched immediates. Connor confirmed in game (v0.1.0) that both the models and the received Pokemon are randomized.
+The selection/confirm prompt text is NOT derived from species: `Demo_Gosanke.<SelectPoke>` draws `DemoBase.Messages[0..1]`
+and `<PokeConfirm>` draws `Messages[cursor+2]`; those MsgWindowParam entries (serialized on the demo asset)
+point at fixed message-file labels whose text spells out Turtwig/Chimchar/Piplup. Fixing that text needs the message
+bundle (not part of the current inputs), not an ExeFS immediate.
+`d27r0101_common_03` also compares the starter species to 387/390/393 to hide the two leftover balls in the bag
+(`d27r0101_bagball_vanish_*`); with randomized starters none match, so the leftover balls may stay visible (cosmetic).

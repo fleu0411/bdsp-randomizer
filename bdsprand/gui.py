@@ -19,7 +19,7 @@ class App(tk.Tk):
         super().__init__()
         self.title("BDSP Randomizer v" + VERSION)
         fam = theme.apply(self)
-        theme.banner(self, fam, "BDSP Randomizer", f"v{VERSION}  -  Pokemon Brilliant Diamond 1.3.0 (Switch) - Ryujinx / Atmosphere mod")
+        theme.banner(self, fam, "BDSP Randomizer", f"v{VERSION}  -  Pokemon Brilliant Diamond 1.0.0 (Switch) - Ryujinx / Atmosphere mod")
         self.q, self.v, self.files = queue.Queue(), {}, {}
         pad = dict(padx=6, pady=2)
         f = ttk.Frame(self); f.pack(fill="both", expand=True, padx=8, pady=8)

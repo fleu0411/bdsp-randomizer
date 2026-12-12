@@ -1,4 +1,4 @@
-"""Facts verified against Brilliant Diamond 1.3.0 (see docs/VERIFICATION.md)."""
+"""Facts verified against Brilliant Diamond 1.0.0 (see docs/VERIFICATION.md)."""
 TITLE_ID = "0100000011d90000"          # Brilliant Diamond (Ryujinx uses the lowercase x16 form)
 BUILD_ID = "F87FC6075104EC4D9642A4AA6BB22216"   # NSO ModuleId (first 16 bytes; rest are zero)
 IPS_NAME = BUILD_ID + "0" * 32 + ".ips"   # Ryujinx trims trailing '0's from both sides; Atmosphere wants 64 hex

@@ -1,7 +1,7 @@
-"""ExeFS (exefs/main NSO) reading, verified BDSP 1.3.0 patch sites and IPS32 writer.
+"""ExeFS (exefs/main NSO) reading, verified BDSP 1.0.0 patch sites and IPS32 writer.
 
 Every address below is an RVA in the decompressed .text (text memory offset is 0) and was
-checked by disassembly of the 1.3.0 main (build id F87FC6075104EC4D9642A4AA6BB22216).
+checked by disassembly of the Brilliant Diamond 1.0.0 main (build id F87FC6075104EC4D9642A4AA6BB22216).
 IPS offsets are RVA + 0x100 (Ryujinx ApplyNsoPatches / Atmosphere NSO patch convention).
 Before any patch is emitted the original instruction bytes are compared with the user's own
 exefs/main, so a different game version is refused instead of corrupted.
@@ -12,6 +12,15 @@ from .constants import BUILD_ID, NSO_HEADER, MAX_SPECIES
 # ---- verified sites -------------------------------------------------------------------------
 FPS_SITE = 0x1A662B8            # Sequencer.Awake: mov w0,#30 ; bl Application.set_targetFrameRate
 FPS_ORIG = bytes.fromhex("c0038052")
+# vSyncCount: BDSP never calls QualitySettings.set_vSyncCount (stripped); the quality level's
+# vSyncCount (2) is read by the NVN device code that calls nvnWindowSetPresentInterval.
+# Same approach as the community BDSP 60 FPS ExeFS patch: replace the load of vSyncCount with a constant 1.
+VSYNC_INIT_SITE = 0x6033EC       # NVN window/device setup: ldr w8,[x8,#0x68] ; cmp w8,#1 ; csinc w8,w8,wzr,gt ; str w8,[present interval]
+VSYNC_INIT_ORIG = bytes.fromhex("086940b9")
+VSYNC_APPLY_SITE = 0x5F40C8      # NVN device update (re-applies when quality settings change): ldr w9,[x8,#0x68] ; cmp w9,#1 ; csinc ...
+VSYNC_APPLY_ORIG = bytes.fromhex("096940b9")
+VSYNC_GET_SITE = 0xDC627C        # QualitySettings.get_vSyncCount (only callers: UIManager.Fps -> 60/vSyncCount, used by model viewers)
+VSYNC_GET_ORIG = bytes.fromhex("006940b9")
 SHINY_SITE = 0x26A8DB8          # CalcTool.IsRareColor: cmp w8,#0x10 ; cset w0,lo
 SHINY_ORIG = bytes.fromhex("1f410071")
 SHINY_CHOICES = {"vanilla": 16, "1/1024": 64, "1/512": 128, "1/256": 256, "1/100": 655}
@@ -23,7 +32,7 @@ ENC_ORIG = bytes.fromhex("f70f1cf8")   # str x23,[sp,#-0x40]!  (identical first 
 CAVE = 0x1AFC140                # EvDataManager.EvCmdBoardMake (1360 bytes; opcode _BOARD_MAKE=86 is used by 0 scripts, 0 direct branches)
 CAVE_SIZE = 1360
 CAVE_ORIG_HEAD = None           # checked via function prologue below
-CAVE_PROLOGUE = bytes.fromhex("ff8301d1fa6701a9f85f02a9f65703a9")  # sub sp,#0x60; stp... (1.3.0)
+CAVE_PROLOGUE = bytes.fromhex("ff8301d1fa6701a9f85f02a9f65703a9")  # sub sp,#0x60; stp... (BD 1.0.0)
 # starter MonsNo immediates (movz wN,#387/390/393) in PlayerWork.get_defaultPokeNo / get_rivalPokeNo /
 # get_supportPokeNo and Demo_Gosanke.<Enter>d__12.MoveNext (the briefcase models)
 STARTER_SITES = {
@@ -160,7 +169,7 @@ class PatchSet:
         self.patches = {}      # rva -> bytes
         self.notes = []
         if nso.build_id[:32] != BUILD_ID:
-            raise ValueError(f"exefs/main build id {nso.build_id[:32]} is not Brilliant Diamond 1.3.0 ({BUILD_ID})")
+            raise ValueError(f"exefs/main build id {nso.build_id[:32]} is not Brilliant Diamond 1.0.0 ({BUILD_ID})")
 
     def _expect(self, rva, orig, what):
         got = self.nso.read(rva, len(orig))
@@ -177,6 +186,13 @@ class PatchSet:
     def fps60(self):
         self._expect(FPS_SITE, FPS_ORIG, "60 FPS")
         self.add(FPS_SITE, w(movz_w(0, 60)), "60 FPS unlock (Application.targetFrameRate 30 -> 60)")
+        for site, orig, rd, what in (
+            (VSYNC_INIT_SITE, VSYNC_INIT_ORIG, 8, "NVN present-interval setup"),
+            (VSYNC_APPLY_SITE, VSYNC_APPLY_ORIG, 9, "NVN present-interval re-apply"),
+            (VSYNC_GET_SITE, VSYNC_GET_ORIG, 0, "QualitySettings.vSyncCount read by UIManager.Fps"),
+        ):
+            self._expect(site, orig, "60 FPS vSyncCount")
+            self.add(site, w(movz_w(rd, 1)), f"60 FPS unlock ({what}: vSyncCount 2 -> 1)")
 
     def shiny(self, choice):
         thr = SHINY_CHOICES[choice]

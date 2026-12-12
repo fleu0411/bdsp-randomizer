@@ -1,4 +1,4 @@
-"""Core randomizer: reads the 1.3.0 bundles, applies the selected options, writes a Ryujinx/Atmosphere mod."""
+"""Core randomizer: reads the Brilliant Diamond 1.0.0 bundles, applies the selected options, writes a Ryujinx/Atmosphere mod."""
 import os, random, shutil, struct
 from . import constants as C
 from .bundles import Bundle
@@ -426,7 +426,7 @@ class Randomizer:
             written.append(rel.replace("\\", "/"))
         if o.spoiler_log:
             from . import VERSION
-            hdr = (f"BDSP Randomizer {VERSION} spoiler log\nGame: Pokemon Brilliant Diamond 1.3.0 ({C.TITLE_ID.upper()}, build {C.BUILD_ID})\n"
+            hdr = (f"BDSP Randomizer {VERSION} spoiler log\nGame: Pokemon Brilliant Diamond 1.0.0 ({C.TITLE_ID.upper()}, build {C.BUILD_ID})\n"
                    f"Seed: {o.seed}\nSettings code: {o.code()}\nFiles written: {', '.join(written)}")
             os.makedirs(mod, exist_ok=True)
             with open(os.path.join(mod, "spoiler_log.txt"), "w", encoding="utf-8") as f:

@@ -25,7 +25,7 @@ def build_options(a):
     return Options.from_dict(d)
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="BDSPRandomizer --cli", description=f"BDSP Randomizer {VERSION} (Brilliant Diamond 1.3.0)")
+    p = argparse.ArgumentParser(prog="BDSPRandomizer --cli", description=f"BDSP Randomizer {VERSION} (Brilliant Diamond 1.0.0)")
     p.add_argument("-i", "--input", action="append", required=False, help="folder(s) holding your extracted RomFS and/or ExeFS (searched recursively)")
     p.add_argument("-o", "--output", help="output folder (the mod folder BDSP_Randomizer/ is created inside)")
     p.add_argument("--ryujinx", nargs="?", const="", default=None, metavar="RYUJINX_DIR", help="install straight into Ryujinx mods (optional custom Ryujinx data folder)")

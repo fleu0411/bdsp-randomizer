@@ -1,8 +1,8 @@
 # BDSP Randomizer
 
-A randomizer for **Pokémon Brilliant Diamond 1.3.0** (Switch, title ID `0100000011D90000`). It outputs a LayeredFS mod for Ryujinx or Atmosphere. Its headline feature is **Universal True-Random Wilds**: every wild battle (grass, caves, water, fishing, Sweet Scent, Poké Radar) rolls a new species at the moment the encounter starts. The interface matches [nds-randomizer](https://github.com/fleu0411/nds-randomizer).
+A randomizer for **Pokémon Brilliant Diamond 1.0.0** (Switch, title ID `0100000011D90000`). It outputs a LayeredFS mod for Ryujinx or Atmosphere. Its headline feature is **Universal True-Random Wilds**: every wild battle (grass, caves, water, fishing, Sweet Scent, Poké Radar) rolls a new species at the moment the encounter starts. The interface matches [nds-randomizer](https://github.com/fleu0411/nds-randomizer).
 
-> No game files are included or ever committed. You need your own dump of BD 1.3.0.
+> No game files are included or ever committed. You need your own dump of BD 1.0.0.
 
 ## Quick start (Windows)
 1. Download `BDSPRandomizer.exe` from the latest Actions artifact or release.
