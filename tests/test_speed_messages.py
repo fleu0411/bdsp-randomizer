@@ -15,7 +15,7 @@ def test_speed_constants():
     from bdsprand.options import Options
     assert Options().game_speed == "1x"
     from bdsprand import VERSION
-    assert VERSION == "0.1.2"
+    assert VERSION == "0.1.3"
 
 @needs_ref
 @pytest.mark.parametrize("choice,bits", [("1.5x", 0x3FC00000), ("2x", 0x40000000), ("3x", 0x40400000)])

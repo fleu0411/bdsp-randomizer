@@ -5,6 +5,7 @@ from .bundles import Bundle
 from .detect import detect, romfs_relpath
 from .exefs import Nso, PatchSet, GAME_SPEEDS
 from .options import Options
+from . import difficulty as D
 from .species import LEGENDARY, name, gen_of
 
 STORY_LEGENDS = {480, 481, 482, 483, 484, 487}
@@ -29,7 +30,8 @@ class Randomizer:
         self.log = Log()
         missing = [k for k in ("masterdatas", "personal_masterdatas", "ev_script") if k not in files]
         if missing:
-            raise FileNotFoundError("missing RomFS file(s): " + ", ".join(missing))
+            raise FileNotFoundError("missing RomFS file(s): " + ", ".join(f"{k} ({C.ROMFS_PATHS[k].split('AssetAssistant/')[1]})" for k in missing)
+                                    + ". Pick the folder that contains your extracted RomFS (every randomized feature, including floor items, reads these files).")
         self.md = Bundle(files["masterdatas"])
         self.pm = Bundle(files["personal_masterdatas"])
         self.ev = Bundle(files["ev_script"])
@@ -232,21 +234,101 @@ class Randomizer:
                 return self.line_stage(new, s - old, r)
         return None
 
+    def _slot(self, tp, n):
+        return {k: tp[f"P{n}{k}"] for k in D.SLOT_KEYS}
+
+    def _team(self, tp):
+        return [self._slot(tp, n) for n in range(1, 7) if tp[f"P{n}MonsNo"] > 0]
+
+    def _rival_stages(self, td, tp, types):
+        """{trainer index: stage} - the rival's battles ordered by level (the three starter variants of one battle share a stage)."""
+        groups = {}
+        for i, (d, p) in enumerate(zip(td, tp)):
+            if C.RIVAL_LABEL_KEY not in types.get(d["TypeID"], "").upper(): continue
+            lv = tuple(s["Level"] for s in self._team(p))
+            if lv: groups.setdefault(lv, []).append(i)
+        order = sorted(groups, key=lambda lv: (max(lv), min(groups[lv])))
+        return {i: stage for stage, lv in enumerate(order) for i in groups[lv]}
+
+    def _difficulty_step(self, idx, d, p, is_boss, prof, pool, stage, tag):
+        """Team size, IVs / EVs, natures, held items, battle items and AI for one trainer (all fields verified against TrainerTable)."""
+        o = self.o
+        r = self.rng(f"diff:{idx}")
+        team = self._team(p)
+        single = d["FightType"] == 0 and d["TypeID"] >= 0
+        if not team:
+            return
+        target = len(team)
+        if single:
+            target = min(6, len(team) + prof.team_add)
+            if stage is not None and o.rival_scaling:
+                target = max(target, min(6, 3 + stage))
+        if target > len(team):
+            top = max(m["Level"] for m in team)
+            extras = []
+            for _ in range(target - len(team)):
+                taken = {m["MonsNo"] for m in team} | {m["MonsNo"] for m in extras}
+                cands = [s for s in pool if s not in taken] or pool
+                new = self.similar(r, r.choice(team)["MonsNo"], cands)
+                lvl = max(1, top - 2)
+                if o.trainer_full_evo_level and lvl >= o.trainer_full_evo_level:
+                    new = self.evolve_fully(r, new)
+                m = dict(D.EMPTY_SLOT); m.update(MonsNo=new, Level=lvl, Tokusei=self.P[new]["tokusei1"])
+                for j, mv in enumerate(self.default_moves(new, lvl), 1): m[f"Waza{j}"] = mv
+                extras.append(m)
+            team = extras + team
+            tag.append("team+%d" % len(extras))
+        held_src = {"good": D.HELD_GOOD, "best": D.HELD_BEST}.get(prof.held)
+        pickbag = []
+        for m in team:
+            if prof.iv >= 0:
+                for k in D.IV_KEYS: m[k] = prof.iv
+            if prof.ev == 0:
+                for k in D.EV_KEYS: m[k] = 0
+            elif prof.ev > 0 and sum(m[k] for k in D.EV_KEYS) < 6 * prof.ev:
+                for k in D.EV_KEYS: m[k] = prof.ev
+            if prof.natures:
+                pp = self.P[m["MonsNo"]]
+                m["Seikaku"] = D.nature_for([pp[k] for k in ("basic_hp", "basic_atk", "basic_def", "basic_agi", "basic_spatk", "basic_spdef")])
+            if prof.remove_items:
+                m["Item"] = 0
+            if held_src and not m["Item"]:
+                if not pickbag: pickbag = list(held_src); r.shuffle(pickbag)
+                m["Item"] = pickbag.pop()
+        for n in range(1, 7):
+            m = team[n - 1] if n <= len(team) else D.EMPTY_SLOT
+            for k in D.SLOT_KEYS: p[f"P{n}{k}"] = m[k]
+        if prof.battle_items == "none":
+            for k in range(1, 5): d[f"UseItem{k}"] = 0
+        elif prof.heal and single:
+            added = 0
+            for k in range(1, 5):
+                if d[f"UseItem{k}"] == 0 and added < prof.heal:
+                    d[f"UseItem{k}"] = D.ITEM_FULL_RESTORE; added += 1
+        if single and (prof.ai == "all" or (prof.ai == "bosses" and is_boss)):
+            if d["AIBit"] in D.AI_UPGRADABLE: d["AIBit"] = D.AI_FULL   # only the game's own ordinary values; special-cased trainers keep theirs
+
     def do_trainers(self):
         o = self.o
         r = self.rng("trainers")
         tt = self.md.get("TrainerTable")
         types = {t["TrainerID"]: t["LabelTrType"] for t in tt["TrainerType"]}
         pool = self.pool(o.trainer_legendaries, o.trainer_max_gen)
-        for idx, (td, tp) in enumerate(zip(tt["TrainerData"], tt["TrainerPoke"])):
+        reg, bossp = D.resolve(o)
+        active = D.is_active(o)
+        td_all, tp_all = tt["TrainerData"], tt["TrainerPoke"]
+        stages = self._rival_stages(td_all, tp_all, types) if active else {}
+        counts = {"boss": 0, "rival": 0, "team+": 0}
+        for idx, (td, tp) in enumerate(zip(td_all, tp_all)):
             label = types.get(td["TypeID"], "")
             boss = any(k in label.upper() for k in C.BOSS_LABEL_KEYS)
-            team = []
+            rival = C.RIVAL_LABEL_KEY in label.upper()
+            prof = bossp if (boss or rival) else reg
+            pct = bossp.level_pct if boss else (bossp.base_level_pct if rival else reg.level_pct)
             for n in range(1, 7):
                 k = f"P{n}"
                 s, lvl = tp[k + "MonsNo"], tp[k + "Level"]
                 if s <= 0: continue
-                pct = o.trainer_level_pct + (o.boss_level_pct if boss else 0)
                 if pct:
                     lvl = max(1, min(100, round(lvl * (100 + pct) / 100))); tp[k + "Level"] = lvl
                 if o.trainers:
@@ -259,12 +341,20 @@ class Randomizer:
                     tp[k + "Tokusei"] = self.P[new]["tokusei1"]
                     for j, m in enumerate(self.default_moves(new, lvl), 1):
                         tp[f"{k}Waza{j}"] = m
-                    s = new
                 if o.trainer_remove_items:
                     tp[k + "Item"] = 0
-                team.append(f"{name(s)} Lv{lvl}")
-            if team and (o.trainers or o.trainer_level_pct or o.boss_level_pct):
-                self.log.add("Trainers", f"#{idx} {td['NameLabel'].replace('DP_Trainers_Name_', '')}{' [boss]' if boss else ''}: " + ", ".join(team))
+            tag = []
+            if active and (boss or rival or prof.changes_data() or o.rival_scaling):
+                self._difficulty_step(idx, td, tp, boss or rival, prof, pool, stages.get(idx), tag)
+            team = [f"{name(m['MonsNo'])} Lv{m['Level']}" for m in self._team(tp)]
+            if team and (o.trainers or o.trainer_level_pct or o.boss_level_pct or active):
+                self.log.add("Trainers", f"#{idx} {td['NameLabel'].replace('DP_Trainers_Name_', '')}{' [boss]' if boss else ' [rival]' if rival else ''}: " + ", ".join(team) + (f" ({', '.join(tag)})" if tag else ""))
+        if active:
+            mode = "boss rush (bosses Brutal, everyone else Easy)" if o.boss_rush else o.difficulty
+            self.log.add("Difficulty", f"Mode: {mode}; rival scaling {'on' if o.rival_scaling else 'off'}")
+            for lab, p_ in (("Normal trainers", reg), ("Bosses + rival", bossp)):
+                self.log.add("Difficulty", f"{lab}: levels {p_.level_pct:+d}%, IVs {p_.iv if p_.iv >= 0 else 'vanilla'}, EVs/stat {p_.ev if p_.ev >= 0 else 'vanilla'}, "
+                             f"+{p_.team_add} Pokemon, held items {p_.held}{' (all removed first)' if p_.remove_items else ''}, battle items {p_.battle_items}, extra Full Restores {p_.heal}, AI {p_.ai}, boss natures {p_.natures}")
         self.md.mark("TrainerTable")
         if o.tower_trainers:
             tw = self.md.get("TowerTrainerTable")
@@ -275,6 +365,12 @@ class Randomizer:
                     for j, m in enumerate(self.default_moves(new, p["Level"]), 1): p[f"Waza{j}"] = m
             self.md.mark("TowerTrainerTable")
             self.log.add("Battle Tower", f"{len(tw['TrainerPoke'])} Battle Tower Pokemon randomized (similar strength)")
+
+    def do_floor_items(self):
+        from . import floor_items
+        n = floor_items.randomize(self.ev, self.pm.get("ItemTable"), self.o.floor_item_mode, self.rng("flooritems"),
+                                  lambda line: self.log.add("Floor items", line))
+        return n
 
     def do_events(self):
         o = self.o
@@ -378,12 +474,14 @@ class Randomizer:
             self.say("Evolutions..."); self.do_evolutions()
         if o.moves_levelup or o.moves_4_start or o.tm_compat != "off":
             self.say("Moves..."); self.do_moves()
-        if o.trainers or o.trainer_level_pct or o.boss_level_pct or o.trainer_remove_items or o.tower_trainers:
+        if o.trainers or o.trainer_level_pct or o.boss_level_pct or o.trainer_remove_items or o.tower_trainers or D.is_active(o):
             self.say("Trainers..."); self.do_trainers()
         if o.statics or o.gift_eggs:
             self.say("Static encounters..."); self.do_events()
         if o.shops or o.zero_grind_mart or o.pickup:
             self.say("Shops & items..."); self.do_shops()
+        if o.floor_items:
+            self.say("Floor items..."); self.do_floor_items()
         extra = {}
         if o.wild_tables:
             self.do_wild_tables(extra)

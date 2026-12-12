@@ -6,6 +6,7 @@ from . import VERSION, theme
 from .constants import MOD_NAME
 from .detect import detect
 from .options import Options, PRESETS, preset
+from . import difficulty as D
 from .randomizer import Randomizer, ryujinx_mods_dir
 
 SHINY = ["vanilla", "1/1024", "1/512", "1/256", "1/100"]
@@ -81,16 +82,16 @@ class App(tk.Tk):
         chk(s, "statics", "Randomize static encounters (legendary -> legendary, others similar strength) [untested in game]")
         chk(s, "statics_story_legendaries", "...including story legendaries (Dialga/Palkia/Giratina, lake trio)")
         chk(s, "gift_eggs", "Randomize gift eggs (Happiny / Riolu) [untested in game]")
-        t = tab("Trainers/Difficulty")
+        t = tab("Trainers")
         chk(t, "trainers", "Randomize trainer Pokemon")
         combo(t, "trainer_mode", "Mode:", ["similar", "random"])
         chk(t, "trainer_legendaries", "Allow legendaries")
         combo(t, "trainer_max_gen", "Generations:", ["1", "2", "3", "4"])
         spin(t, "trainer_full_evo_level", "Fully evolved at level (0 = off):", 0, 100)
-        spin(t, "trainer_level_pct", "Trainer levels:", -50, 100, "%")
-        spin(t, "boss_level_pct", "Extra for Gym Leaders / Elite Four / Cynthia:", 0, 100, "%")
-        chk(t, "trainer_remove_items", "Remove trainer held items")
         chk(t, "tower_trainers", "Randomize Battle Tower Pokemon")
+        note(t, "Levels, IVs, extra Pokemon, AI and the other difficulty settings are on the Difficulty tab.")
+        df = tab("Difficulty")
+        self.build_difficulty(df, chk, combo, spin, note)
         p = tab("Pokemon/Stats/Types")
         chk(p, "random_abilities", "Random abilities")
         chk(p, "ability_ban_bad", "Ban Wonder Guard / Truant / Slow Start / Defeatist")
@@ -112,6 +113,10 @@ class App(tk.Tk):
         chk(sh, "shop_keep_essentials", "Keep Poke Balls and healing items")
         chk(sh, "zero_grind_mart", "Cheap Rare Candies & Ultra Balls in every mart (zero-grind)")
         chk(sh, "pickup", "Random Pickup items")
+        chk(sh, "floor_items", "Random floor items (Poke Ball items on the ground + Dowsing Machine hidden items)")
+        combo(sh, "floor_item_mode", "   Floor item mode:", ["shuffle", "random"])
+        note(sh, "shuffle = the same items in new places; random = new items. Key items, HMs and the Odd Keystone always stay where they are. "
+                 "Uses Dpr/ev_script, which this tool already needs - there is no extra file to add.")
         q = tab("QoL")
         chk(q, "fps60", "60 FPS unlock")
         combo(q, "shiny", "Shiny odds:", SHINY)
@@ -131,6 +136,69 @@ class App(tk.Tk):
         self.apply(Options(seed=random.randrange(1, 10**9)))
         self.enable_dnd()
         self.after(100, self.poll)
+
+    def build_difficulty(self, t, chk, combo, spin, note):
+        """Difficulty tab: a mode picker that fills the options below it (any of them can still be changed -> 'custom')."""
+        var = self.v["difficulty"] = tk.StringVar(value="normal")
+        ttk.Label(t, text="Difficulty mode:", style="Card.TLabel").grid(row=t.r, column=0, sticky="w", padx=6, pady=2)
+        cb = ttk.Combobox(t, textvariable=var, values=list(D.MODES) + ["custom"], state="readonly", width=14)
+        cb.grid(row=t.r, column=1, sticky="w", padx=6, pady=2); t.r += 1
+        cb.bind("<<ComboboxSelected>>", lambda e: self.pick_mode())
+        self.mode_desc = tk.StringVar()
+        ttk.Label(t, textvariable=self.mode_desc, style="Card.TLabel", foreground=theme.MUTED, wraplength=660).grid(
+            row=t.r, column=0, columnspan=4, sticky="w", padx=6, pady=2); t.r += 1
+        chk(t, "boss_rush", "Boss rush: Gym Leaders / Rival / Galactic bosses / Elite Four / Champion at Brutal, everyone else at Easy (ignores the settings below)")
+        chk(t, "rival_scaling", "Rival scaling: your rival brings 3, 4, 5, then 6 Pokemon in his successive battles")
+        chk(t, "boss_natures", "Good natures for boss Pokemon (Jolly / Adamant / Timid / Modest ...)")
+        note(t, "Fine tune (optional) - these are what the mode fills in:")
+        spin(t, "trainer_level_pct", "Trainer levels:", -50, 100, "%")
+        spin(t, "boss_level_pct", "Extra for Gym Leaders / Elite Four / Champion / Galactic bosses:", 0, 100, "%")
+        spin(t, "trainer_iv", "Trainer IVs (-1 = vanilla, 0-31):", -1, 31)
+        spin(t, "boss_iv", "Boss + rival IVs (-1 = same as trainers):", -1, 31)
+        spin(t, "trainer_ev", "Trainer EVs per stat (-1 = vanilla, 0-85):", -1, 85)
+        spin(t, "boss_ev", "Boss + rival EVs per stat (-1 = same as trainers):", -1, 85)
+        spin(t, "trainer_team_add", "Extra Pokemon for normal trainers (max team 6):", 0, 5)
+        spin(t, "boss_team_add", "Extra Pokemon for bosses + rival (max team 6):", 0, 5)
+        combo(t, "boss_held", "Boss held items (fills empty slots):", ["keep", "good", "best"])
+        combo(t, "trainer_battle_items", "Trainer battle items (potions...):", ["keep", "none"])
+        spin(t, "boss_heal_items", "Extra Full Restores for bosses:", 0, 4)
+        combo(t, "trainer_ai", "Smarter battle AI for:", ["keep", "bosses", "all"])
+        chk(t, "trainer_remove_items", "Remove ALL trainer held items")
+        for k in D.KNOBS + ("boss_rush",):
+            self.v[k].trace_add("write", lambda *a: self.after_idle(self.sync_mode))
+        self.mode_lock = False
+        self.update_mode_text()
+
+    def knob_values(self):
+        out = {}
+        for k in D.KNOBS:
+            try: out[k] = self.v[k].get()
+            except tk.TclError: return None          # half-typed spinbox
+        return out
+
+    def update_mode_text(self):
+        if self.v["boss_rush"].get():
+            self.mode_desc.set("Boss rush is on: bosses use Brutal and every other trainer uses Easy. The settings below are ignored while it is on.")
+        else:
+            self.mode_desc.set(D.DESCRIPTIONS.get(self.v["difficulty"].get(), D.DESCRIPTIONS["custom"]))
+
+    def pick_mode(self):
+        mode = self.v["difficulty"].get()
+        if mode in D.MODE_VALUES:
+            self.mode_lock = True
+            try:
+                for k, val in D.MODE_VALUES[mode].items(): self.v[k].set(val)
+            finally:
+                self.mode_lock = False
+        self.update_mode_text()
+
+    def sync_mode(self):
+        """A single option was changed by hand: the mode label becomes 'custom' unless the values still match a mode."""
+        if self.mode_lock: return
+        vals = self.knob_values()
+        if vals is not None:
+            self.v["difficulty"].set(D.matching_mode(vals, self.v["boss_rush"].get()))
+        self.update_mode_text()
 
     def enable_dnd(self):
         try:
@@ -154,7 +222,7 @@ class App(tk.Tk):
         self.update_idletasks()
         self.files = detect(d); self.refresh_badges()
         miss = [k for k in ("masterdatas", "personal_masterdatas", "ev_script") if k not in self.files]
-        self.status.set("Ready." if not miss else "Missing: " + ", ".join(miss))
+        self.status.set("Ready." if not miss else "Missing: " + ", ".join(miss) + " (pick the folder with your extracted RomFS; floor items, difficulty and the rest all read these files)")
 
     def refresh_badges(self):
         for key, label, req in BADGES:
@@ -170,9 +238,14 @@ class App(tk.Tk):
         return Options.from_dict(d)
 
     def apply(self, o):
-        for k, val in o.to_dict().items():
-            if k == "seed": self.seed.set(str(val)); continue
-            if k in self.v: self.v[k].set(str(val) if k in ("wild_max_gen", "trainer_max_gen") else val)
+        self.mode_lock = True
+        try:
+            for k, val in o.to_dict().items():
+                if k == "seed": self.seed.set(str(val)); continue
+                if k in self.v: self.v[k].set(str(val) if k in ("wild_max_gen", "trainer_max_gen") else val)
+        finally:
+            self.mode_lock = False
+        self.update_mode_text()
 
     def copy_code(self):
         self.clipboard_clear(); self.clipboard_append(self.collect().code()); self.status.set("Settings code copied.")

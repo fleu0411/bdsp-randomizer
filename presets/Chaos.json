@@ -10,6 +10,8 @@
  "statics": true,
  "statics_story_legendaries": true,
  "gift_eggs": true,
+ "floor_items": true,
+ "floor_item_mode": "random",
  "trainer_mode": "random",
  "trainer_legendaries": true,
  "tower_trainers": true,

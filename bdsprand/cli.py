@@ -3,6 +3,7 @@ import argparse, json, random, sys
 from . import VERSION
 from .detect import detect
 from .options import Options, PRESETS, preset
+from .difficulty import MODES, MODE_VALUES
 from .randomizer import randomize
 
 def parse_value(cur, raw):
@@ -18,11 +19,24 @@ def build_options(a):
     else: o = preset(a.preset, seed)
     if a.seed is not None or not a.code: o.seed = seed
     d = o.to_dict()
-    for kv in a.set or []:
-        k, _, v = kv.partition("=")
+    sets = [kv.partition("=") for kv in (a.set or [])]
+    if a.difficulty: sets.insert(0, ("difficulty", "=", a.difficulty))
+    if a.boss_rush: sets.append(("boss_rush", "=", "true"))
+    if a.rival_scaling: sets.append(("rival_scaling", "=", "true"))
+    if a.floor_items: sets += [("floor_items", "=", "true"), ("floor_item_mode", "=", a.floor_items)]
+    sets.sort(key=lambda s: s[0] != "difficulty")      # a mode loads its defaults first, then single --set values override them
+    for k, _, v in sets:
         if k not in d: raise SystemExit(f"unknown option {k!r}; known: {', '.join(d)}")
-        d[k] = parse_value(d[k], v)
-    return Options.from_dict(d)
+        if k == "difficulty":
+            if v.lower() not in MODES + ("custom",): raise SystemExit(f"difficulty must be one of {', '.join(MODES)}, custom")
+            if v.lower() in MODE_VALUES: d.update(MODE_VALUES[v.lower()])
+            d[k] = v.lower()
+        else:
+            d[k] = parse_value(d[k], v)
+    try:
+        return Options.from_dict(d)
+    except ValueError as e:
+        raise SystemExit(str(e))
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="BDSPRandomizer --cli", description=f"BDSP Randomizer {VERSION} (Brilliant Diamond 1.0.0)")
@@ -35,6 +49,10 @@ def main(argv=None):
     p.add_argument("--code", help="settings code (BDSR1-...)")
     p.add_argument("--set", action="append", metavar="KEY=VALUE", help="override one option (repeatable)")
     p.add_argument("--info", action="store_true", help="only show which files were detected")
+    p.add_argument("--difficulty", choices=list(MODES), help="difficulty mode: loads its settings (then --set can still change single ones)")
+    p.add_argument("--boss-rush", action="store_true", help="bosses at Brutal, every other trainer at Easy")
+    p.add_argument("--rival-scaling", action="store_true", help="the rival fields 3, 4, 5, then 6 Pokemon in successive battles")
+    p.add_argument("--floor-items", nargs="?", const="shuffle", choices=["shuffle", "random"], help="randomize overworld Poke Ball items and hidden items (default mode: shuffle)")
     p.add_argument("--print-code", action="store_true", help="print the settings code and exit")
     a = p.parse_args(argv)
     o = build_options(a)
