@@ -1,0 +1,4 @@
+UnityPy==1.25.4
+lz4>=4.3
+# optional: drag-and-drop a folder onto the window
+tkinterdnd2>=0.4; platform_system == "Windows"

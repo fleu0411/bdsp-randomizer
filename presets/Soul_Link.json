@@ -1,0 +1,9 @@
+{
+ "wild_exclude_legendaries": true,
+ "trainer_level_pct": 10,
+ "boss_level_pct": 10,
+ "catch_min": 45,
+ "trainer_full_evo_level": 40,
+ "fps60": true,
+ "no_affection": true
+}

@@ -1,0 +1,19 @@
+# never commit game files
+reference-1.3.0/
+*.nso
+main
+masterdatas
+personal_masterdatas
+ev_script
+ugdata
+romfs/
+exefs/
+!bdsprand/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+*.spec
+.venv/
+BDSP_Randomizer/

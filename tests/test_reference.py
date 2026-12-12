@@ -1,0 +1,107 @@
+"""Integration tests against a real Brilliant Diamond 1.3.0 dump (skipped when absent)."""
+import hashlib, os, subprocess, sys
+import pytest
+from conftest import needs_ref, ROOT
+from bdsprand import constants as C
+from bdsprand.exefs import PatchSet, parse_ips32, CAVE, ENC_SET, ENC_SET_RARE, FPS_SITE, SHINY_SITE, AFFECTION_SITE, STARTER_SITES
+from bdsprand.verify import disassemble_patches, check_wild_cave
+
+pytestmark = needs_ref
+
+def test_detect(ref):
+    from bdsprand.detect import detect
+    d = detect(ref)
+    for k in ("main", "masterdatas", "personal_masterdatas", "ev_script"):
+        assert k in d
+
+def test_nso_identity(nso):
+    assert nso.build_id.startswith(C.BUILD_ID.upper())
+
+@pytest.mark.parametrize("fname,table", [("masterdatas", "TrainerTable"), ("personal_masterdatas", "PersonalTable"), ("ev_script", None)])
+def test_bundle_roundtrip(ref, tmp_path, fname, table):
+    from bdsprand.bundles import Bundle
+    b = Bundle(os.path.join(ref, fname))
+    name = table or sorted(b.names())[0]
+    before = b.get(name)
+    b.mark(name)
+    out = tmp_path / fname
+    b.save(str(out))
+    b2 = Bundle(str(out))
+    assert b2.get(name) == before
+    assert set(b2.names()) == set(b.names())
+
+def _ips_for(nso, **kw):
+    ps = PatchSet(nso)
+    ps.fps60(); ps.shiny("1/100"); ps.no_affection(); ps.starters([25, 133, 4])
+    ps.wilds({i for i in range(1, 494)})
+    return ps.ips32()
+
+def test_ips32_format_and_offsets(nso):
+    ips = _ips_for(nso)
+    assert ips[:5] == b"IPS32" and ips[-4:] == b"EEOF"
+    recs = parse_ips32(ips)
+    rvas = {o - C.NSO_HEADER for o in recs}
+    assert {FPS_SITE, SHINY_SITE, AFFECTION_SITE, CAVE, ENC_SET, ENC_SET_RARE} <= rvas
+    for sites in STARTER_SITES.values():
+        assert set(sites) <= rvas
+
+def test_patches_disassemble(nso):
+    patched, listing = disassemble_patches(nso.text, _ips_for(nso))
+    asm = lambda rva: [f"{m} {o}".strip() for _, m, o in listing[rva]]
+    assert asm(FPS_SITE) == ["mov w0, #0x3c"]
+    assert asm(SHINY_SITE) == ["cmp w8, #0x28f"]
+    assert asm(AFFECTION_SITE) == ["mov w0, #0", "ret"]
+    new = {387: 25, 390: 133, 393: 4}
+    for old, sites in STARTER_SITES.items():
+        for s in sites:
+            m = asm(s)[0]
+            assert m.startswith("mov w") and int(m.split("#")[1], 0) == new[old], (hex(s), m)
+    assert check_wild_cave(listing)
+    # bytes outside the patches are untouched
+    changed = sum(1 for a, b in zip(patched, nso.text) if a != b)
+    assert changed <= sum(len(d) for d in parse_ips32(_ips_for(nso)).values())
+
+def test_patch_refuses_wrong_bytes(nso):
+    import copy
+    bad = copy.copy(nso); t = bytearray(nso.text); t[FPS_SITE] ^= 0xFF; bad.text = t
+    with pytest.raises(Exception):
+        PatchSet(bad).fps60()
+
+def test_full_run_outputs(chaos_run):
+    o, mod, written = chaos_run
+    for k in ("masterdatas", "personal_masterdatas", "ev_script"):
+        p = os.path.join(mod, *C.ROMFS_PATHS[k].split("/"))
+        assert os.path.isfile(p)
+        assert open(p, "rb").read(7) == b"UnityFS"
+    ips = os.path.join(mod, "exefs", C.IPS_NAME)
+    assert os.path.isfile(ips)
+    log = open(os.path.join(mod, "spoiler_log.txt"), encoding="utf-8").read()
+    for sec in ("Seed: 4242", "== Starters ==", "== Trainers ==", "== ExeFS patches ==", "Universal true-random wilds", "60 FPS"):
+        assert sec in log
+    assert o.code() in log
+
+def _tree_hash(d):
+    h = hashlib.sha256()
+    for root, _, files in sorted(os.walk(d)):
+        for f in sorted(files):
+            p = os.path.join(root, f); h.update(os.path.relpath(p, d).encode()); h.update(open(p, "rb").read())
+    return h.hexdigest()
+
+def test_determinism(ref, tmp_path):
+    from bdsprand.randomizer import randomize
+    from bdsprand.options import preset
+    hs = []
+    for i in range(2):
+        mod, _ = randomize(ref, preset("Standard", 777), out_root=str(tmp_path / f"r{i}"), progress=lambda s: None)
+        hs.append(_tree_hash(mod))
+    assert hs[0] == hs[1]
+    mod, _ = randomize(ref, preset("Standard", 778), out_root=str(tmp_path / "r2"), progress=lambda s: None)
+    assert _tree_hash(mod) != hs[0]
+
+def test_cli(ref, tmp_path):
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "BDSPRandomizer.py"), "--cli", "-i", ref, "-o", str(tmp_path),
+                        "--preset", "Soul Link", "--seed", "9", "--set", "fps60=true", "--set", "shiny=1/512"],
+                       capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stderr
+    assert "Mod written to" in r.stdout
+    assert os.path.isfile(tmp_path / C.MOD_NAME / "exefs" / C.IPS_NAME)

@@ -1,0 +1,17 @@
+{
+ "random_abilities": true,
+ "random_types": true,
+ "stats_mode": "shuffle",
+ "random_evos": true,
+ "moves_levelup": true,
+ "tm_compat": "random",
+ "shops": true,
+ "pickup": true,
+ "statics": true,
+ "statics_story_legendaries": true,
+ "gift_eggs": true,
+ "trainer_mode": "random",
+ "trainer_legendaries": true,
+ "tower_trainers": true,
+ "shiny": "1/256"
+}
