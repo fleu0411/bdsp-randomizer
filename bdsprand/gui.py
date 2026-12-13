@@ -9,7 +9,7 @@ from .options import Options, PRESETS, preset
 from . import difficulty as D
 from .randomizer import Randomizer, ryujinx_mods_dir
 
-SHINY = ["vanilla", "1/1024", "1/512", "1/256", "1/100"]
+SHINY = ["vanilla", "1/1024", "1/512", "1/256", "1/100", "1/50"]
 BADGES = [("masterdatas", "Dpr/masterdatas", True), ("personal_masterdatas", "Pml/personal_masterdatas", True),
           ("ev_script", "Dpr/ev_script", True), ("main", "exefs/main", False),
           ("encount", "FieldEncountTable (optional)", False), ("ugdata", "ugdata (optional)", False)]

@@ -42,7 +42,7 @@ From source: `pip install -r requirements.txt`, then `python BDSPRandomizer.py` 
 | Pokemon/Stats/Types | abilities (ban list: Wonder Guard, Truant, Slow Start, Defeatist); types; base stats (shuffle or ±%); catch rate × and Route 201 mercy minimum; EXP × |
 | Moves & TMs | learnsets with a STAB bias; 4 moves at level 1; TM compatibility (random or full); trade-evolution fixes; random evolutions |
 | Shops & Items | random marts and fixed shops (essentials kept); zero-grind cheap Rare Candy and Ultra Ball; Pickup; **random floor items** (overworld Poké Ball items + hidden items) |
-| QoL | 60 FPS; shiny odds (vanilla, 1/1024, 1/512, 1/256, 1/100); affection battle effects off; spoiler log |
+| QoL | 60 FPS; shiny odds (vanilla, 1/1024, 1/512, 1/256, 1/100, 1/50); affection battle effects off; spoiler log |
 
 ## Difficulty modes (same four modes as the [NDS randomizer](https://github.com/fleu0411/nds-randomizer))
 Picking a mode fills in the settings below it on the **Difficulty** tab; change any one and the mode label turns to *Custom*.

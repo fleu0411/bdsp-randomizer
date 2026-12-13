@@ -24,8 +24,8 @@ VSYNC_GET_ORIG = bytes.fromhex("006940b9")
 SHINY_SITE = 0x26A8DB8          # CalcTool.IsRareColor: cmp w8,#0x10 ; cset w0,lo  (LEFT VANILLA since v0.1.4)
 SHINY_ORIG = bytes.fromhex("1f410071")
 # Shiny odds = threshold on the masked shiny value ((id ^ rnd) halves & 0xfff0 ...) that a roll must fall under:
-# 16 -> 1/4096 (vanilla), 64 -> 4/4096 = 1/1024, 128 -> 1/512, 256 -> 1/256, 655 -> 41/4096 ~ 1/100.
-SHINY_CHOICES = {"vanilla": 16, "1/1024": 64, "1/512": 128, "1/256": 256, "1/100": 655}
+# 16 -> 1/4096 (vanilla), 64 -> 4/4096 = 1/1024, 128 -> 1/512, 256 -> 1/256, 655 -> 41/4096 ~ 1/100, 1311 -> 1/49.99 ~ 1/50.
+SHINY_CHOICES = {"vanilla": 16, "1/1024": 64, "1/512": 128, "1/256": 256, "1/100": 655, "1/50": 1311}
 # REAL shinies (v0.1.4). v0.1.3 and older raised IsRareColor's threshold, so Factory.FixInitSpec's reroll
 # loop accepted color_rnd values that only IsRareColor called shiny - every other check (CalcRareColorType,
 # CoreParam.IsRare/GetRareType, the summary/box, PKHeX) still uses the real '< 16' rule, so they were fakes.

@@ -41,7 +41,7 @@ def test_shiny_cave_never_overlaps_other_caves():
     speed_end = SPEED_CAVE + len(TIMESCALE_SITES) * SPEED_STUB_SIZE
     assert wild_end <= SPEED_CAVE and speed_end <= SHINY_CAVE and SHINY_CAVE + SHINY_CAVE_SIZE <= CAVE + 1360
 
-@pytest.mark.parametrize("choice", ["1/1024", "1/100"])
+@pytest.mark.parametrize("choice", ["1/1024", "1/100", "1/50"])
 def test_stub_emulated_gives_real_shinies(choice):
     unicorn = pytest.importorskip("unicorn")
     from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM
@@ -148,3 +148,14 @@ def test_exefs_only_and_cli(tmp_path, nso):
                        capture_output=True, text=True, cwd=ROOT)
     assert r.returncode == 0, r.stderr
     assert os.path.exists(tmp_path / "c" / EXEFS_MOD_NAME / "exefs" / C.IPS_NAME)
+
+def test_shiny_1_in_50_choice():
+    assert SHINY_CHOICES["1/50"] == 1311
+    from bdsprand.gui import SHINY
+    assert "1/50" in SHINY
+    p = build_shiny_patches("1/50")
+    assert "cmp w9, #0x51f" in dis(p[SHINY_CAVE], SHINY_CAVE)
+    again, removed, added = update_ips_shiny(_old_ips(), "1/50")
+    assert removed == 1 and added == 4
+    assert parse_ips32(again)[SHINY_CAVE + H] == p[SHINY_CAVE]
+    assert SHINY_SITE + H not in parse_ips32(again)
