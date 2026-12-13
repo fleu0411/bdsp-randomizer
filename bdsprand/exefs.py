@@ -21,9 +21,29 @@ VSYNC_APPLY_SITE = 0x5F40C8      # NVN device update (re-applies when quality se
 VSYNC_APPLY_ORIG = bytes.fromhex("096940b9")
 VSYNC_GET_SITE = 0xDC627C        # QualitySettings.get_vSyncCount (only callers: UIManager.Fps -> 60/vSyncCount, used by model viewers)
 VSYNC_GET_ORIG = bytes.fromhex("006940b9")
-SHINY_SITE = 0x26A8DB8          # CalcTool.IsRareColor: cmp w8,#0x10 ; cset w0,lo
+SHINY_SITE = 0x26A8DB8          # CalcTool.IsRareColor: cmp w8,#0x10 ; cset w0,lo  (LEFT VANILLA since v0.1.4)
 SHINY_ORIG = bytes.fromhex("1f410071")
+# Shiny odds = threshold on the masked shiny value ((id ^ rnd) halves & 0xfff0 ...) that a roll must fall under:
+# 16 -> 1/4096 (vanilla), 64 -> 4/4096 = 1/1024, 128 -> 1/512, 256 -> 1/256, 655 -> 41/4096 ~ 1/100.
 SHINY_CHOICES = {"vanilla": 16, "1/1024": 64, "1/512": 128, "1/256": 256, "1/100": 655}
+# REAL shinies (v0.1.4). v0.1.3 and older raised IsRareColor's threshold, so Factory.FixInitSpec's reroll
+# loop accepted color_rnd values that only IsRareColor called shiny - every other check (CalcRareColorType,
+# CoreParam.IsRare/GetRareType, the summary/box, PKHeX) still uses the real '< 16' rule, so they were fakes.
+# Now IsRareColor stays vanilla and only the two places that ROLL a new color_rnd are hooked:
+#   Pml.PokePara.Factory.FixInitSpec (0x23B6910), INIT_SPEC_RARE_RANDOM branch: rareTryCount (default 1,
+#     InitialSpec.ctor) rolls of 'rnd = rand ; spec.rareRnd = rnd ; if IsRareColor(id, rnd) break' - every
+#     wild, static, gift, starter and trainer Pokemon built with RARE_RANDOM. RARE_FALSE (shiny-locked:
+#     CorrectColorRndForNormal) and RARE_TRUE / fixed rareRnd branches are never reached by the hook.
+#   Pml.PokePara.EggGenerator.DecideEggParam_RareRnd (0x23B39B0): the same roll loop for eggs.
+# Each 'bl IsRareColor' there becomes 'bl stub'. The stub returns 1 for a vanilla shiny; when the roll
+# lands under the boosted threshold it rewrites rnd exactly like CalcTool.CorrectColorRndForRare
+# (rnd_hi = id_hi ^ id_lo ^ rnd_lo -> shiny value 0) and stores it back to spec.rareRnd (+0x28), so
+# the Pokemon is a genuine '< 16' shiny everywhere. personalRnd (nature/ability/EC) is not touched.
+FIXSPEC_RARE_SITES = [0x23B6B28, 0x23B6B90]   # FixInitSpec+0x218 / +0x280: bl CalcTool.IsRareColor (x19 = InitialSpec)
+FIXSPEC_RARE_ORIG = [bytes.fromhex("86c80b94"), bytes.fromhex("6cc80b94")]
+EGG_RARE_SITE = 0x23B3A94                     # DecideEggParam_RareRnd+0xe4: bl CalcTool.IsRareColor ([x20+0x10] = InitialSpec)
+EGG_RARE_ORIG = bytes.fromhex("abd40b94")
+ISRARECOLOR = 0x26A8D40
 AFFECTION_SITE = 0x239AC70      # MainModule.IsFriendshipActive (callers: GetPokeFriendship, Kawaigari.Check1stReadyMessage)
 AFFECTION_ORIG = bytes.fromhex("f50f1df8f44f01a9")
 ENC_SET = 0x1E82840             # FieldEncount.EncountParamSet(w0=MonsNo, w1=lv, w2=client, x3=spa, x4=param, x5=ref result)
@@ -50,6 +70,8 @@ TIMESCALE_SITES = [            # (rva, original bytes, destination s-reg, base x
 ]
 SPEED_CAVE = CAVE + 0x2C0       # 0x1AFC400, inside the unused EvCmdBoardMake, after the wild cave (ends CAVE+208)
 SPEED_STUB_SIZE = 24
+SHINY_CAVE = CAVE + 0x400       # 0x1AFC540: dedicated shiny stub (speed stubs end CAVE+0x338, function ends CAVE+0x550)
+SHINY_CAVE_SIZE = 80
 GAME_SPEEDS = {"1x": 1.0, "1.5x": 1.5, "2x": 2.0, "3x": 3.0}
 STARTER_SITES = {
     387: [0x1BBBC78, 0x1BBC088, 0x1BBC23C, 0x1FF51D4],
@@ -114,6 +136,15 @@ def fmov_s_w(sd, wn): return 0x1E270000 | (wn << 5) | sd
 def fmul_s(rd, rn, rm): return 0x1E200800 | (rm << 16) | (rn << 5) | rd
 def ldr_s_fc(rt, rn): return 0xBD400000 | ((0xFC // 4) << 10) | (rn << 5) | rt
 def cmp_w_imm(rn, imm): assert 0 <= imm < 4096; return 0x7100001F | (imm << 10) | (rn << 5)
+def bl(src, dst): return 0x94000000 | _s((dst - src) >> 2, 26)
+def b_cond(cond, src, dst): return 0x54000000 | (_s((dst - src) >> 2, 19) << 5) | cond
+HS, LO = 2, 3
+def and_w_fff0(rd, rn): return 0x121C2C00 | (rn << 5) | rd
+def eor_w(rd, rn, rm, lsr=0): return (0x4A400000 | (lsr << 10) if lsr else 0x4A000000) | (rm << 16) | (rn << 5) | rd
+def bfi_w_hi16(rd, rn): return 0x33103C00 | (rn << 5) | rd
+def str_x_28(rt, rn): return 0xF9001400 | (rn << 5) | rt
+def ldr_x_10(rt, rn): return 0xF9400800 | (rn << 5) | rt
+def mov_x(rd, rm): return 0xAA0003E0 | (rm << 16) | rd
 def w(*ins): return b"".join(struct.pack("<I", i) for i in ins)
 
 LCG_MUL = 0x5851F42D4C957F2D
@@ -183,6 +214,53 @@ def build_wild_cave(allowed):
     assert C + len(blob) == MASK + 64 and len(blob) <= CAVE_SIZE
     return {C: blob, ENC_SET: w(b(ENC_SET, stubA)), ENC_SET_RARE: w(b(ENC_SET_RARE, stubB))}
 
+def build_shiny_patches(choice):
+    """Return {rva: bytes} for REAL boosted shinies ({} for vanilla). Needs no exefs/main.
+
+    Stub at SHINY_CAVE, called in place of 'bl CalcTool.IsRareColor(w0=id, w1=rnd)':
+      +0  egg:  ldr x10,[x20,#0x10] ; b common       (x10 = the egg's InitialSpec)
+      +8  fix:  mov x10,x19                          (x10 = FixInitSpec's pFixSpec)
+      +12 common: v = (id&0xfff0) ^ id>>16 ^ rnd>>16 ^ (rnd&0xfff0)   (IsRareColor's exact formula)
+          if v >= thr: return 0                       (no shiny this roll)
+          if v <  16:  return 1                       (vanilla shiny, keep rnd)
+          rnd = bfi(rnd, id ^ id>>16 ^ rnd, 16, 16)    (CorrectColorRndForRare) ; [x10+0x28] = rnd ; return 1
+    Only caller-saved scratch w0/w1/x9-x11 are used; no stack, no calls.
+    """
+    thr = SHINY_CHOICES[choice]
+    if thr == 16:
+        return {}
+    C = SHINY_CAVE
+    egg, fix, common = C, C + 8, C + 12
+    miss = common + 15 * 4
+    yes = common + 13 * 4
+    code = [
+        ldr_x_10(10, 20), b(egg + 4, common),
+        mov_x(10, 19),
+        and_w_fff0(9, 0),              # 0
+        eor_w(9, 9, 0, 16),            # 1
+        eor_w(9, 9, 1, 16),            # 2
+        and_w_fff0(11, 1),             # 3
+        eor_w(9, 9, 11),               # 4
+        cmp_w_imm(9, thr),             # 5
+        b_cond(HS, common + 24, miss), # 6
+        cmp_w_imm(9, 16),              # 7
+        b_cond(LO, common + 32, yes),  # 8
+        eor_w(9, 0, 0, 16),            # 9  id_lo ^ id_hi
+        eor_w(9, 9, 1),                # 10 ^ rnd_lo
+        bfi_w_hi16(1, 9),              # 11 rnd_hi = that  -> shiny value 0
+        str_x_28(1, 10),               # 12 spec.rareRnd = rnd (zero-extended like the game's own store)
+        movz_w(0, 1), RET,             # 13 yes
+        movz_w(0, 0), RET,             # 15 miss
+    ]
+    blob = w(*code)
+    assert len(blob) == SHINY_CAVE_SIZE
+    out = {C: blob, EGG_RARE_SITE: w(bl(EGG_RARE_SITE, egg))}
+    for site in FIXSPEC_RARE_SITES:
+        out[site] = w(bl(site, fix))
+    return out
+
+SHINY_RANGES = [(SHINY_SITE, 4), (SHINY_CAVE, SHINY_CAVE_SIZE), (EGG_RARE_SITE, 4)] + [(s, 4) for s in FIXSPEC_RARE_SITES]
+
 class PatchSet:
     def __init__(self, nso: Nso):
         self.nso = nso
@@ -215,11 +293,18 @@ class PatchSet:
             self.add(site, w(movz_w(rd, 1)), f"60 FPS unlock ({what}: vSyncCount 2 -> 1)")
 
     def shiny(self, choice):
-        thr = SHINY_CHOICES[choice]
-        if thr == 16:
+        if SHINY_CHOICES[choice] == 16:
             return
-        self._expect(SHINY_SITE, SHINY_ORIG, "shiny odds")
-        self.add(SHINY_SITE, w(cmp_w_imm(8, thr)), f"Shiny odds {choice} (IsRareColor threshold 16 -> {thr} of 65536)")
+        self._expect(SHINY_SITE, SHINY_ORIG, "shiny odds (IsRareColor must stay vanilla)")
+        for site, orig in zip(FIXSPEC_RARE_SITES, FIXSPEC_RARE_ORIG):
+            self._expect(site, orig, "shiny odds (Factory.FixInitSpec roll)")
+            assert orig == w(bl(site, ISRARECOLOR))
+        self._expect(EGG_RARE_SITE, EGG_RARE_ORIG, "shiny odds (EggGenerator roll)")
+        assert EGG_RARE_ORIG == w(bl(EGG_RARE_SITE, ISRARECOLOR))
+        self._expect(CAVE, CAVE_PROLOGUE, "code cave (EvCmdBoardMake)")
+        for rva, data in build_shiny_patches(choice).items():
+            self.add(rva, data, "")
+        self.notes = [n for n in self.notes if n] + [shiny_note(choice)]
 
     def no_affection(self):
         self._expect(AFFECTION_SITE, AFFECTION_ORIG, "affection")
@@ -273,23 +358,57 @@ class PatchSet:
         return text
 
     def ips32(self):
-        out = bytearray(b"IPS32")
-        for rva in sorted(self.patches):
-            data = self.patches[rva]
-            off = rva + NSO_HEADER
-            for i in range(0, len(data), 0xFFFF):
-                chunk = data[i:i + 0xFFFF]
-                o = off + i
-                if o.to_bytes(4, "big") == b"EEOF":
-                    raise ValueError("offset collides with EEOF marker")
-                out += o.to_bytes(4, "big") + len(chunk).to_bytes(2, "big") + chunk
-        out += b"EEOF"
-        return bytes(out)
+        return write_ips32({rva + NSO_HEADER: d for rva, d in self.patches.items()})
+
+def shiny_note(choice):
+    return (f"Shiny odds {choice} (REAL shinies: Factory.FixInitSpec / egg rolls hit at {choice} and get a "
+            f"genuine shiny color_rnd; CalcTool.IsRareColor stays vanilla)")
+
+def write_ips32(records):
+    """records: {ips offset: bytes}."""
+    out = bytearray(b"IPS32")
+    for off in sorted(records):
+        data = records[off]
+        for i in range(0, len(data), 0xFFFF):
+            chunk = data[i:i + 0xFFFF]
+            o = off + i
+            if o.to_bytes(4, "big") == b"EEOF":
+                raise ValueError("offset collides with EEOF marker")
+            out += o.to_bytes(4, "big") + len(chunk).to_bytes(2, "big") + chunk
+    out += b"EEOF"
+    return bytes(out)
 
 def parse_ips32(blob):
-    assert blob[:5] == b"IPS32" and blob[-4:] == b"EEOF"
+    if blob[:5] != b"IPS32" or blob[-4:] != b"EEOF":
+        raise ValueError("not an IPS32 patch file")
     i, res = 5, {}
     while blob[i:i + 4] != b"EEOF":
+        if i + 6 > len(blob) - 4:
+            raise ValueError("truncated IPS32 patch file")
         off = int.from_bytes(blob[i:i + 4], "big"); n = int.from_bytes(blob[i + 4:i + 6], "big")
-        res[off] = blob[i + 6:i + 6 + n]; i += 6 + n
+        if n == 0:                                   # RLE record (never written by this tool, but legal IPS32)
+            cnt = int.from_bytes(blob[i + 6:i + 8], "big")
+            res[off] = blob[i + 8:i + 9] * cnt; i += 9
+        else:
+            res[off] = blob[i + 6:i + 6 + n]; i += 6 + n
     return res
+
+def update_ips_shiny(blob, choice):
+    """Swap ONLY the shiny patch inside an existing IPS32 (or None -> new file); every other record is kept.
+
+    Strips any record touching the old IsRareColor threshold patch or the real-shiny sites/stub, then adds
+    the records for 'choice'. Returns (new_blob, removed_count, added_count)."""
+    if choice not in SHINY_CHOICES:
+        raise ValueError(f"shiny odds must be one of {', '.join(SHINY_CHOICES)}")
+    recs = parse_ips32(blob) if blob else {}
+    ranges = [(r + NSO_HEADER, n) for r, n in SHINY_RANGES]
+    hit = lambda off, n: any(off < o + m and o < off + n for o, m in ranges)
+    keep = {o: d for o, d in recs.items() if not hit(o, len(d))}
+    removed = len(recs) - len(keep)
+    new = {rva + NSO_HEADER: d for rva, d in build_shiny_patches(choice).items()}
+    for o, d in new.items():
+        for k, kd in keep.items():
+            if k < o + len(d) and o < k + len(kd):
+                raise ValueError(f"another patch already uses {k - NSO_HEADER:#x}; cannot add the shiny patch safely")
+    keep.update(new)
+    return write_ips32(keep), removed, len(new)

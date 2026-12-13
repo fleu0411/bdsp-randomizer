@@ -3,7 +3,7 @@ import hashlib, os, subprocess, sys
 import pytest
 from conftest import needs_ref, ROOT
 from bdsprand import constants as C
-from bdsprand.exefs import PatchSet, parse_ips32, CAVE, ENC_SET, ENC_SET_RARE, FPS_SITE, VSYNC_INIT_SITE, VSYNC_APPLY_SITE, VSYNC_GET_SITE, SHINY_SITE, AFFECTION_SITE, STARTER_SITES
+from bdsprand.exefs import PatchSet, parse_ips32, CAVE, ENC_SET, ENC_SET_RARE, FPS_SITE, VSYNC_INIT_SITE, VSYNC_APPLY_SITE, VSYNC_GET_SITE, SHINY_SITE, AFFECTION_SITE, STARTER_SITES, FIXSPEC_RARE_SITES, EGG_RARE_SITE, SHINY_CAVE
 from bdsprand.verify import disassemble_patches, check_wild_cave
 
 pytestmark = needs_ref
@@ -41,7 +41,8 @@ def test_ips32_format_and_offsets(nso):
     assert ips[:5] == b"IPS32" and ips[-4:] == b"EEOF"
     recs = parse_ips32(ips)
     rvas = {o - C.NSO_HEADER for o in recs}
-    assert {FPS_SITE, VSYNC_INIT_SITE, VSYNC_APPLY_SITE, VSYNC_GET_SITE, SHINY_SITE, AFFECTION_SITE, CAVE, ENC_SET, ENC_SET_RARE} <= rvas
+    assert {FPS_SITE, VSYNC_INIT_SITE, VSYNC_APPLY_SITE, VSYNC_GET_SITE, AFFECTION_SITE, CAVE, ENC_SET, ENC_SET_RARE, SHINY_CAVE, EGG_RARE_SITE, *FIXSPEC_RARE_SITES} <= rvas
+    assert SHINY_SITE not in rvas   # IsRareColor stays vanilla (real shinies since v0.1.4)
     for sites in STARTER_SITES.values():
         assert set(sites) <= rvas
 
@@ -52,7 +53,10 @@ def test_patches_disassemble(nso):
     assert asm(VSYNC_INIT_SITE) == ["mov w8, #1"]
     assert asm(VSYNC_APPLY_SITE) == ["mov w9, #1"]
     assert asm(VSYNC_GET_SITE) == ["mov w0, #1"]
-    assert asm(SHINY_SITE) == ["cmp w8, #0x28f"]
+    for s in FIXSPEC_RARE_SITES:
+        assert asm(s) == [f"bl #{SHINY_CAVE + 8:#x}"]
+    assert asm(EGG_RARE_SITE) == [f"bl #{SHINY_CAVE:#x}"]
+    assert ["cmp w9, #0x28f"] == [x for x in asm(SHINY_CAVE) if x.startswith("cmp w9, #0x28f")]
     assert asm(AFFECTION_SITE) == ["mov w0, #0", "ret"]
     new = {387: 25, 390: 133, 393: 4}
     for old, sites in STARTER_SITES.items():

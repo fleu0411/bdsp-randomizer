@@ -44,3 +44,21 @@ def test_presets_codes_and_floor_items_roundtrip_through_the_gui(app):
     assert app.v["difficulty"].get() == "normal" and not app.collect().floor_items
     app.apply(Options.from_code(o.code())); settle(app)
     assert app.collect().to_dict() == o.to_dict()
+
+def test_exefs_and_shiny_buttons(app, tmp_path, monkeypatch):
+    from bdsprand import constants as C
+    from bdsprand.exefs import parse_ips32, SHINY_CAVE
+    texts = []
+    def walk(w):
+        for c in w.winfo_children():
+            try: texts.append(c.cget("text"))
+            except Exception: pass
+            walk(c)
+    walk(app)
+    assert "ExeFS Patch Only..." in texts and "Update Shiny Patch Only (Keep Save)..." in texts
+    mod = tmp_path / C.MOD_NAME / "exefs"; mod.mkdir(parents=True)
+    from tkinter import messagebox
+    monkeypatch.setattr(messagebox, "showinfo", lambda *a, **k: None)
+    app.dest.set("folder"); app.out.set(str(tmp_path)); app.v["shiny"].set("1/512")
+    app.shiny_only()
+    assert SHINY_CAVE + C.NSO_HEADER in parse_ips32((mod / C.IPS_NAME).read_bytes())

@@ -81,3 +81,9 @@ Tests that need game files are skipped when no dump is present. CI (`.github/wor
 - The shiny threshold also changes which existing PIDs count as shiny.
 - Honey Tree species live in the FieldEncountTable bundle, which is only edited when that bundle is in the selected folder.
 - The spoiler log shows item numbers, not names.
+
+## v0.1.4: real shinies, ExeFS-only patch, shiny-only updater
+
+- **Real shinies.** Shiny odds no longer raise `CalcTool.IsRareColor` (that made fake shinies: shiny in battle only). The game's own roll loops in `Factory.FixInitSpec` (wild, static, gift, starter, trainer Pokemon) and `EggGenerator.DecideEggParam_RareRnd` (eggs) are hooked: a roll that lands at your odds gets its color_rnd rewritten exactly like the game's `CorrectColorRndForRare`, so it is a genuine shiny everywhere (summary, boxes, PKHeX). Shiny-locked Pokemon stay locked.
+- **Update Shiny Patch Only (Keep Save)** button / `--cli --shiny-patch-only 1/256 [--mod FOLDER]`: swaps only the shiny records inside your existing mod's `exefs/<build id>.ips`. Every other patch, your randomized RomFS and your save are untouched. Close and reopen the game in Ryujinx.
+- **ExeFS Patch Only** button / `--cli --exefs-only --main exefs/main -o OUT` (or `--ryujinx`): writes just `BDSP_ExeFS_Patch/exefs/<build id>.ips` from the ExeFS options (true-random wilds, 60 FPS, shiny odds, affection, Game Speed). No RomFS needed. Starters are left out (they must match a randomized RomFS).

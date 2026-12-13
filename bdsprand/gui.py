@@ -130,7 +130,10 @@ class App(tk.Tk):
         ttk.Radiobutton(o, text="Output folder:", value="folder", variable=self.dest).grid(row=1, column=0, sticky="w", **pad)
         ttk.Entry(o, textvariable=self.out, width=48).grid(row=1, column=1, columnspan=2, sticky="we", **pad)
         ttk.Button(o, text="Browse...", command=lambda: self.out.set(filedialog.askdirectory() or self.out.get())).grid(row=1, column=3)
-        self.btn = ttk.Button(f, text="Randomize!", style="Accent.TButton", command=self.go); self.btn.grid(row=5, column=0, columnspan=3, pady=6)
+        bf = ttk.Frame(f); bf.grid(row=5, column=0, columnspan=3, pady=6)
+        self.btn = ttk.Button(bf, text="Randomize!", style="Accent.TButton", command=self.go); self.btn.pack(side="left", padx=6)
+        ttk.Button(bf, text="ExeFS Patch Only...", command=self.exefs_only).pack(side="left", padx=6)
+        ttk.Button(bf, text="Update Shiny Patch Only (Keep Save)...", command=self.shiny_only).pack(side="left", padx=6)
         self.status = tk.StringVar(value="Pick your RomFS / ExeFS folder to start.")
         ttk.Label(f, textvariable=self.status, wraplength=700).grid(row=6, column=0, columnspan=3, sticky="w", **pad)
         self.apply(Options(seed=random.randrange(1, 10**9)))
@@ -279,6 +282,43 @@ class App(tk.Tk):
             except Exception as e:
                 traceback.print_exc(); self.q.put(("error", str(e)))
         threading.Thread(target=work, daemon=True).start()
+
+    def _dest(self):
+        return ryujinx_mods_dir(self.ryu.get() or None) if self.dest.get() == "ryujinx" else self.out.get()
+
+    def exefs_only(self):
+        """Standalone ExeFS patch from exefs/main + the QoL/Wild ExeFS options. No RomFS needed or touched."""
+        from .exefs_tools import build_exefs_only, EXEFS_MOD_NAME
+        main_path = self.files.get("main") or filedialog.askopenfilename(title="Select your exefs/main file")
+        if not main_path: return
+        out = self._dest()
+        if not out: return messagebox.showerror("BDSP Randomizer", "Choose an output folder.")
+        try:
+            ips, notes = build_exefs_only(main_path, self.collect(), out)
+        except Exception as e:
+            traceback.print_exc(); return messagebox.showerror("BDSP Randomizer", str(e))
+        self.status.set("ExeFS patch: " + ips)
+        messagebox.showinfo("BDSP Randomizer", f"ExeFS-only patch written to:\n{ips}\n\n" + "\n".join(notes)
+                            + f"\n\nNo RomFS was needed or changed. Enable '{EXEFS_MOD_NAME}' in Ryujinx (Manage Mods). Your save keeps working.")
+
+    def shiny_only(self):
+        """Swap only the shiny patch in an existing randomized mod - same save, same randomized RomFS."""
+        from .exefs_tools import update_shiny_only
+        choice = self.v["shiny"].get()
+        target = self._dest()
+        try:
+            res = update_shiny_only(target, choice)
+        except Exception:
+            d = filedialog.askdirectory(title="Select your existing BDSP_Randomizer mod folder")
+            if not d: return
+            try:
+                res = update_shiny_only(d, choice)
+            except Exception as e:
+                traceback.print_exc(); return messagebox.showerror("BDSP Randomizer", str(e))
+        self.status.set(f"Shiny odds now {choice}: " + res["ips"])
+        messagebox.showinfo("BDSP Randomizer", f"Shiny odds are now {choice} (real shinies) in:\n{res['ips']}\n\n"
+                            f"Every other patch was kept ({res['kept']} records). Your save and randomized RomFS were not touched.\n"
+                            "Close the game in Ryujinx and start it again - same save, no restart of your run.")
 
     def poll(self):
         try:

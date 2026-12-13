@@ -4,7 +4,8 @@ from . import VERSION
 from .detect import detect
 from .options import Options, PRESETS, preset
 from .difficulty import MODES, MODE_VALUES
-from .randomizer import randomize
+from .randomizer import randomize, ryujinx_mods_dir
+from .exefs import SHINY_CHOICES
 
 def parse_value(cur, raw):
     if isinstance(cur, bool): return raw.lower() in ("1", "true", "yes", "on")
@@ -54,10 +55,33 @@ def main(argv=None):
     p.add_argument("--rival-scaling", action="store_true", help="the rival fields 3, 4, 5, then 6 Pokemon in successive battles")
     p.add_argument("--floor-items", nargs="?", const="shuffle", choices=["shuffle", "random"], help="randomize overworld Poke Ball items and hidden items (default mode: shuffle)")
     p.add_argument("--print-code", action="store_true", help="print the settings code and exit")
+    p.add_argument("--exefs-only", action="store_true", help="write ONLY a standalone ExeFS patch mod (BDSP_ExeFS_Patch/exefs/<build id>.ips) from exefs/main; RomFS is not needed or touched")
+    p.add_argument("--main", help="path to exefs/main for --exefs-only (otherwise found under -i)")
+    p.add_argument("--shiny-patch-only", choices=list(SHINY_CHOICES), metavar="ODDS",
+                   help="swap ONLY the shiny patch inside an existing mod's ExeFS .ips (keeps your save, RomFS and every other patch): " + ", ".join(SHINY_CHOICES))
+    p.add_argument("--mod", help="mod folder / Ryujinx mods folder / .ips file for --shiny-patch-only (default: your Ryujinx BDSP_Randomizer mod)")
     a = p.parse_args(argv)
     o = build_options(a)
     if a.print_code:
         print(o.code()); return 0
+    if a.shiny_patch_only:
+        from .exefs_tools import update_shiny_only
+        target = a.mod or a.output or ryujinx_mods_dir(a.ryujinx or None)
+        res = update_shiny_only(target, a.shiny_patch_only)
+        print(f"Shiny odds now {res['choice']} (real shinies) in {res['ips']}")
+        print(f"  replaced {res['removed']} old shiny record(s), kept {res['kept']} other record(s); RomFS and save untouched")
+        print("  Close and reopen the game in Ryujinx (same save) to use it.")
+        return 0
+    if a.exefs_only:
+        from .exefs_tools import build_exefs_only
+        main_path = a.main or (detect(a.input, scan_encount=False).get("main") if a.input else None)
+        if not main_path: p.error("--exefs-only needs exefs/main: give --main PATH or -i FOLDER")
+        if a.ryujinx is None and not a.output: p.error("give -o OUTPUT or --ryujinx")
+        out = ryujinx_mods_dir(a.ryujinx or None) if a.ryujinx is not None else a.output
+        ips, notes = build_exefs_only(main_path, o, out)
+        print("ExeFS-only patch written to", ips)
+        for n in notes: print("  ", n)
+        return 0
     if not a.input: p.error("-i/--input is required")
     if a.info:
         for k, v in detect(a.input).items(): print(f"{k:22s} {v}")
