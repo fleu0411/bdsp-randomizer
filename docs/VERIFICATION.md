@@ -59,7 +59,7 @@ Pokemon/character model viewers that scale by it.
 Lake Verity: `d27r0101_common_03` runs `_FIRST_POKE_SELECT_PROC` (Demo_Gosanke briefcase), then
 `_FIRST_POKE_NO_GET` -> `PlayerWork.get_defaultPokeNo` -> `_ADD_POKEMON` (work value), so the received Pokemon comes from
 the patched get_defaultPokeNo sites. The briefcase models are built in `Demo_Gosanke.<Enter>d__12.MoveNext` from the three
-patched immediates. Connor confirmed in game (v0.1.0) that both the models and the received Pokemon are randomized.
+patched immediates. Player 1 confirmed in game (v0.1.0) that both the models and the received Pokemon are randomized.
 The selection/confirm prompt text is NOT derived from species: `Demo_Gosanke.<SelectPoke>` draws `DemoBase.Messages[0..1]`
 and `<PokeConfirm>` draws `Messages[cursor+2]`; those MsgWindowParam entries (serialized on the demo asset)
 point at fixed message-file labels whose text spells out Turtwig/Chimchar/Piplup. Fixing that text needs the message
