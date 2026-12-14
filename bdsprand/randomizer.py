@@ -41,6 +41,9 @@ class Randomizer:
         self.W = self.pm.get("WazaTable")["Waza"]
         self.starters = list(C.STARTERS)
         self.patches = None
+        from . import species as _S
+        _S.NAME_OVERRIDE.clear()
+        self.new_species_host = None
 
     def rng(self, tag):
         return random.Random(f"{self.o.seed}:{tag}")
@@ -461,10 +464,22 @@ class Randomizer:
                 self.log.add("Wild tables", f"{os.path.basename(self.files[key])}: {n[0]} species slots randomized [untested in game]")
 
     # ---------- run ----------
+    def do_new_species(self):
+        from .newspecies import NEW_SPECIES, apply_personal
+        from . import species as _S
+        host = int(self.o.new_species_host)
+        for n in apply_personal(self.P, self.E, self.L, self.W, self.o.new_species, host):
+            self.log.add("New Pokemon", n)
+        self.pm.mark("PersonalTable"); self.pm.mark("WazaOboeTable")
+        self.new_species_host = host
+        _S.NAME_OVERRIDE[host] = NEW_SPECIES[self.o.new_species]["name"]
+
     def run(self, out_root, mod_name=C.MOD_NAME, clean=True):
         o = self.o
         self.say("Reading tables...")
         nso = Nso.load(self.files["main"]) if "main" in self.files else None
+        if o.new_species != "off":
+            self.say("New Pokemon..."); self.do_new_species()
         if o.starters:
             if nso is not None: self.do_starters()
             else: self.log.add("Starters", "NOT randomized: starters live in exefs/main, which was not found (rival teams left vanilla too)")
@@ -526,6 +541,15 @@ class Randomizer:
                 except Exception as e:
                     msg_bundle = None
                     self.log.add("Briefcase text", f"skipped: {e}")
+        other_name_bundles = {}
+        if self.new_species_host is not None:
+            from .newspecies import patch_names, NEW_SPECIES
+            if "english" not in self.files:
+                self.log.add("New Pokemon", "english message bundle not found: the new Pokemon keeps the host's name in game")
+            else:
+                msg_bundle, other_name_bundles, nnotes = patch_names(self.files["english"], msg_bundle, self.new_species_host,
+                                                                     NEW_SPECIES[o.new_species]["name"], Bundle)
+                for m in nnotes: self.log.add("New Pokemon", m)
         # write
         mod = os.path.join(out_root, mod_name)
         if clean and os.path.isdir(mod):
@@ -541,6 +565,8 @@ class Randomizer:
             put(b, key, romfs_relpath(self.files[key], key))
         if msg_bundle is not None:
             put(msg_bundle, "english", romfs_relpath(self.files["english"], "english"))
+        for path, b in other_name_bundles.items():
+            put(b, os.path.basename(path), romfs_relpath(path, os.path.basename(path)))
         if self.patches and self.patches.patches:
             rel = os.path.join("exefs", C.IPS_NAME)
             p = os.path.join(mod, rel); os.makedirs(os.path.dirname(p), exist_ok=True)

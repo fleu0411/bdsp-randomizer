@@ -117,6 +117,14 @@ class App(tk.Tk):
         combo(sh, "floor_item_mode", "   Floor item mode:", ["shuffle", "random"])
         note(sh, "shuffle = the same items in new places; random = new items. Key items, HMs and the Odd Keystone always stay where they are. "
                  "Uses Dpr/ev_script, which this tool already needs - there is no extra file to add.")
+        nw = tab("New Pokemon")
+        combo(nw, "new_species", "Add a new Pokemon:", ["off", "zekrom"])
+        combo(nw, "new_species_host", "Slot it takes over:", ["384", "486", "485"])
+        note(nw, "Proof of concept. Zekrom gets its real stats, Dragon/Electric typing, Teravolt and its moves, and shows as "
+                 "'Zekrom' in battle, summary and boxes. It takes over one legendary's slot (384 Rayquaza, 486 Regigigas or "
+                 "485 Heatran), so that Pokemon is replaced and Zekrom still LOOKS and sounds like it until a Zekrom 3D model "
+                 "is added. With True-Random Wilds on, it can show up anywhere in the wild. Safe for saves: removing the mod "
+                 "just turns it back into the original Pokemon.")
         q = tab("QoL")
         chk(q, "fps60", "60 FPS unlock")
         combo(q, "shiny", "Shiny odds:", SHINY)

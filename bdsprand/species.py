@@ -496,7 +496,10 @@ SPECIES = [None,
 ]
 
 
+NAME_OVERRIDE = {}   # slot -> new name (New Pokemon slot replacement, set per run)
+
 def name(n):
+    if n in NAME_OVERRIDE: return NAME_OVERRIDE[n]
     return SPECIES[n][0] if 0 < n < len(SPECIES) else f"#{n}"
 
 

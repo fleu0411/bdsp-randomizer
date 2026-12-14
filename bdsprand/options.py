@@ -75,6 +75,9 @@ class Options:
     no_affection: bool = False
     game_speed: str = "1x"                 # 1x | 1.5x | 2x | 3x (music stays normal)
     spoiler_log: bool = True
+    # New Pokemon (proof of concept): slot replacement, see bdsprand/newspecies.py
+    new_species: str = "off"               # off | zekrom
+    new_species_host: str = "384"          # 384 Rayquaza | 486 Regigigas | 485 Heatran
 
     def to_dict(self):
         return asdict(self)
@@ -110,6 +113,10 @@ class Options:
         one_of("difficulty", MODES + ("custom",)); one_of("boss_held", ("keep", "good", "best"))
         one_of("trainer_battle_items", ("keep", "none")); one_of("trainer_ai", ("keep", "bosses", "all"))
         one_of("floor_item_mode", ("shuffle", "random"))
+        one_of("new_species", ("off", "zekrom"))
+        self.new_species_host = str(self.new_species_host).split()[0]
+        if self.new_species_host not in ("384", "486", "485"):
+            raise ValueError("new_species_host must be 384 (Rayquaza), 486 (Regigigas) or 485 (Heatran)")
         clamp = lambda n, lo, hi: setattr(self, n, max(lo, min(hi, int(getattr(self, n)))))
         clamp("trainer_level_pct", -50, 100); clamp("boss_level_pct", 0, 100)
         clamp("trainer_iv", -1, 31); clamp("boss_iv", -1, 31); clamp("trainer_ev", -1, 85); clamp("boss_ev", -1, 85)
